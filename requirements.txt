@@ -1,0 +1,2 @@
+pydantic-ai-slim[google,openai,anthropic]>=2.77
+pydantic-settings

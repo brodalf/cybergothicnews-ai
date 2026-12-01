@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError
-from pydantic_ai import Agent
+from pydantic_ai import Agent, WebSearchTool
+from pydantic_ai.capabilities import NativeTool
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Den gemeinsamen übergeordneten Ordner für Imports verfügbar machen.
@@ -39,11 +40,17 @@ class Settings(BaseSettings):
         env_file=Path(__file__).resolve().parent.parent / ".env",
         env_file_encoding="utf-8",
         hide_input_in_errors=True,
+        # Andere Einträge in der .env (z. B. GMAIL_*) nicht als Fehler werten.
+        extra="ignore",
     )
 
-    provider: Literal["openai", "anthropic", "google-gla"]
+    # "google" = Gemini API (Google AI Studio). "google-gla" ist der alte Name
+    # und wird automatisch auf "google" umgestellt.
+    provider: Literal["openai", "anthropic", "google", "google-gla"]
     model: str = Field(min_length=1)
     api_key: SecretStr = Field(min_length=1)
+    # Websuche des Modells einschalten (bei Google: "Grounding mit Google Suche").
+    web_search: bool = False
 
 
 
@@ -53,16 +60,21 @@ def main() -> None:
     if not key or key == "HIER_API_KEY_EINTRAGEN":
         raise ValueError("Bitte API_KEY in der .env-Datei eintragen.")
 
+    provider = "google" if settings.provider == "google-gla" else settings.provider
+
     key_variables = {
         "openai": "OPENAI_API_KEY",
         "anthropic": "ANTHROPIC_API_KEY",
-        "google-gla": "GOOGLE_API_KEY",
+        "google": "GOOGLE_API_KEY",
     }
-    os.environ[key_variables[settings.provider]] = key
+    os.environ[key_variables[provider]] = key
 
-    agent = Agent(f"{settings.provider}:{settings.model}",     
+    capabilities = [NativeTool(WebSearchTool())] if settings.web_search else []
+
+    agent = Agent(f"{provider}:{settings.model}",
                   system_prompt=SYSTEM_PROMPT,
-                  tools=[read_markdown, write_markdown])
+                  tools=[read_markdown, write_markdown],
+                  capabilities=capabilities)
     result = agent.run_sync(PROMPT)
     print(result.output)
 
